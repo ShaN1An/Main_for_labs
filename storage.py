@@ -1,51 +1,65 @@
-"""Сохранение и загрузка заметок в JSON-файле."""
+"""Класс Storage для сохранения и загрузки заметок в JSON."""
 
 import json
 from pathlib import Path
 
+from models import Note, PinnedNote
+
 
 DEFAULT_NOTES_PATH = Path("notes.json")
-REQUIRED_FIELDS = ("id", "title", "text", "tags")
 
 
-def load_notes(path=DEFAULT_NOTES_PATH):
-    """Загружает список заметок из JSON-файла.
+class Storage:
+    """Хранилище заметок в JSON-файле."""
 
-    Если файла нет, выбрасывается FileNotFoundError.
-    Если JSON повреждён или имеет неверную структуру — ValueError.
-    """
-    path = Path(path)
+    def __init__(self, path=DEFAULT_NOTES_PATH):
+        self._path = Path(path)
 
-    if not path.exists():
-        raise FileNotFoundError(f"Файл заметок не найден: {path}")
+    @property
+    def path(self):
+        return self._path
 
-    try:
-        with path.open("r", encoding="utf-8") as file:
-            data = json.load(file)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"Некорректный JSON в файле {path}") from error
+    def load(self):
+        """Загружает список объектов Note из JSON.
 
-    if not isinstance(data, list):
-        raise ValueError("Корневой элемент JSON должен быть списком заметок")
+        FileNotFoundError — файла нет.
+        ValueError — JSON повреждён или структура данных неверна.
+        """
+        if not self._path.exists():
+            raise FileNotFoundError(f"Файл заметок не найден: {self._path}")
 
-    for note in data:
-        if not isinstance(note, dict):
-            raise ValueError("Каждая заметка должна быть объектом (словарём)")
-        if any(field not in note for field in REQUIRED_FIELDS):
-            raise ValueError("В заметке отсутствуют обязательные поля")
-        if not isinstance(note["tags"], list):
-            raise ValueError("Поле tags должно быть списком")
+        try:
+            with self._path.open("r", encoding="utf-8") as file:
+                data = json.load(file)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Некорректный JSON в файле {self._path}") from error
 
-    return data
+        if not isinstance(data, list):
+            raise ValueError("Корневой элемент JSON должен быть списком заметок")
 
+        notes = []
 
-def save_notes(notes, path=DEFAULT_NOTES_PATH):
-    """Сохраняет список заметок в JSON-файл в кодировке UTF-8."""
-    path = Path(path)
+        for item in data:
+            if not isinstance(item, dict):
+                raise ValueError("Каждая заметка должна быть объектом (словарём)")
 
-    if path.parent != Path("."):
-        path.parent.mkdir(parents=True, exist_ok=True)
+            note_class = PinnedNote if item.get("pinned") else Note
+            notes.append(note_class.from_dict(item))
 
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(notes, file, ensure_ascii=False, indent=2)
-        file.write("\n")
+        return notes
+
+    def save(self, notes):
+        """Сохраняет коллекцию объектов Note в JSON-файл."""
+        notes = list(notes)
+
+        if any(not isinstance(note, Note) for note in notes):
+            raise TypeError("Storage может сохранять только объекты Note")
+
+        if self._path.parent != Path("."):
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+
+        data = [note.to_dict() for note in notes]
+
+        with self._path.open("w", encoding="utf-8") as file:
+            json.dump(data, file, ensure_ascii=False, indent=2)
+            file.write("\n")
