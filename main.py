@@ -1,74 +1,46 @@
+"""Консольное приложение «Менеджер заметок» (версия лабораторной №5)."""
+
 import random
 
+import notes
 import notes_data
+import storage
+from notes import (
+    add_note,
+    add_tag,
+    find_note,
+    get_long_notes,
+    get_upper_notes,
+)
 
 
 random.seed(24762876)
 
-# Все заметки хранятся в списке, а теги — в словаре по индексу заметки.
-notes = []
-tags = {}
-all_tags = set()
+NOTES_PATH = storage.DEFAULT_NOTES_PATH
 
 
 def help():
     return notes_data.HELP_TEXT
 
 
-def add_note(notes, text):
-    """Добавляет текст заметки в список заметок."""
-    if text == "":
-        print("Ошибка: текст заметки не указан.")
-        return notes
-
-    notes.append(text)
-    print("Заметка добавлена.")
-    return notes
-
-
-def list_notes(notes):
-    if not notes:
-        print("Заметок пока нет.")
-        return
-
-    print("Ваши заметки:")
-    for note in notes:
-        print(note)
-
-
-def find_note(notes, word):
-    """Возвращает заметки, в которых встречается указанное слово."""
-    if word == "":
-        print("Ошибка: укажите слово для поиска.")
+def load_current_notes():
+    """Загружает заметки при запуске, не прерывая работу при ошибке файла."""
+    try:
+        return storage.load_notes(NOTES_PATH)
+    except FileNotFoundError:
+        return []
+    except ValueError as error:
+        print(f"Ошибка загрузки заметок: {error}")
+        print("Будет создан новый список заметок.")
         return []
 
-    found_or_empty = [
-        note if word.lower() in note.lower() else ""
-        for note in notes
-    ]
-    found_notes = [note for note in found_or_empty if note]
-    if found_notes:
-        print("Найдено.")
-    else:
-        print("Не найдено.")
-    return found_notes
 
-
-def add_tag(tags, idx, tag):
-    """Добавляет тег к заметке по её индексу."""
-    if idx not in tags:
-        tags[idx] = set()
-    tags[idx].add(tag)
-    all_tags.add(tag)
-    return tags
-
-
-def get_long_notes(notes):
-    return [n for n in notes if len(n) > 12]
-
-
-def get_upper_notes(notes):
-    return [n.upper() for n in notes]
+def save_current_notes(current_notes):
+    """Сохраняет заметки в JSON-файл."""
+    try:
+        storage.save_notes(current_notes, NOTES_PATH)
+    except OSError as error:
+        print(f"Ошибка сохранения заметок: {error}")
 
 
 def random_tip():
@@ -84,37 +56,141 @@ def random_tip():
         print(notes_data.TIP_4)
 
 
+def parse_add(argument):
+    """Разбирает аргумент команды add.
+
+    Поддерживаются два формата:
+    add <текст>
+    add <заголовок> | <текст> | <тег1>, <тег2>
+    """
+    if "|" not in argument:
+        return None, argument, None
+
+    parts = [part.strip() for part in argument.split("|")]
+
+    if len(parts) != 3:
+        print("Ошибка: формат команды — add <заголовок> | <текст> | <теги>.")
+        return None, "", None
+
+    title, text, tags_text = parts
+    tags = [tag.strip() for tag in tags_text.split(",") if tag.strip()]
+    return title, text, tags
+
+
+def show_by_tag(current_notes, tag):
+    found = list(notes.notes_by_tag(current_notes, tag))
+
+    if not found:
+        print("Заметок с таким тегом нет.")
+        return
+
+    print(f"Заметки с тегом «{tag.strip().lower()}»:")
+    notes.print_notes(found)
+
+
+def show_long_notes(current_notes, argument):
+    try:
+        min_length = int(argument) if argument else notes.DEFAULT_MIN_LENGTH
+    except ValueError:
+        print("Ошибка: длина должна быть целым числом.")
+        return
+
+    found = list(notes.notes_longer_than(current_notes, min_length))
+
+    if not found:
+        print(f"Заметок длиннее {min_length} символов нет.")
+        return
+
+    print(f"Заметки длиннее {min_length} символов:")
+    notes.print_notes(found)
+
+
+def show_titles(current_notes):
+    titles = list(notes.note_titles(current_notes))
+
+    if not titles:
+        print("Заметок пока нет.")
+        return
+
+    print("Заголовки заметок:")
+    for title in titles:
+        print(f"- {title}")
+
+
+def handle_command(command, current_notes):
+    """Обрабатывает одну команду. Возвращает False для выхода."""
+    if not command:
+        print("Ошибка: введите команду.")
+        return True
+
+    parts = command.split(maxsplit=1)
+    name = parts[0].lower()
+    argument = parts[1] if len(parts) > 1 else ""
+
+    if name == "exit":
+        print("Программа завершена.")
+        return False
+
+    if name == "help":
+        print(help())
+    elif name == "list":
+        notes.list_notes(current_notes)
+    elif name == "clear":
+        current_notes.clear()
+        save_current_notes(current_notes)
+        print("Все заметки удалены.")
+    elif name == "tip":
+        random_tip()
+    elif name == "add":
+        if not argument.strip():
+            print("Ошибка: текст заметки не указан.")
+        else:
+            title, text, tags = parse_add(argument)
+            if text:
+                add_note(current_notes, text, title=title, tags=tags)
+                save_current_notes(current_notes)
+    elif name == "find":
+        find_note(current_notes, argument)
+    elif name == "tag":
+        tag_parts = argument.split(maxsplit=1)
+        if len(tag_parts) != 2:
+            print("Ошибка: формат команды — tag <id> <тег>.")
+        else:
+            try:
+                note_id = int(tag_parts[0])
+            except ValueError:
+                print("Ошибка: id заметки должен быть целым числом.")
+            else:
+                add_tag(current_notes, note_id, tag_parts[1])
+                save_current_notes(current_notes)
+    elif name == "bytag":
+        if not argument.strip():
+            print("Ошибка: укажите тег.")
+        else:
+            show_by_tag(current_notes, argument)
+    elif name == "long":
+        show_long_notes(current_notes, argument.strip())
+    elif name == "titles":
+        show_titles(current_notes)
+    else:
+        print("Неизвестная команда.")
+
+    return True
+
+
 def run():
-    global notes, tags, all_tags
+    current_notes = load_current_notes()
 
     print(notes_data.APP_NAME)
     print(help())
 
     while True:
-        command = input("> ")
+        command = input("> ").strip()
 
-        if command == "exit":
-            print("Программа завершена.")
+        if not handle_command(command, current_notes):
             break
-        elif command == "help":
-            print(help())
-        elif command == "list":
-            list_notes(notes)
-        elif command == "clear":
-            notes = []
-            tags = {}
-            all_tags = set()
-            print("Все заметки удалены.")
-        elif command == "tip":
-            random_tip()
-        elif command[:4] == "add ":
-            add_note(notes, command[4:])
-        elif command[:5] == "find ":
-            find_note(notes, command[5:])
-        elif command == "":
-            print("Ошибка: введите команду.")
-        else:
-            print("Неизвестная команда.")
+
+    save_current_notes(current_notes)
 
 
 if __name__ == "__main__":

@@ -205,6 +205,9 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Notebook data generated at runtime
+notes.json
+
 # Ruff stuff:
 .ruff_cache/
 
